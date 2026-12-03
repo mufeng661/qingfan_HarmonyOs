@@ -393,6 +393,21 @@ async function roomGet(params, ctx) {
   const mine = members.find((item) => item.user_id === userId);
   if (!mine) return fail("你不是该房间成员", "NOT_MEMBER");
 
+  // 关联成员真实昵称（users_self.username）
+  const uids = members.map((m) => m.user_id);
+  if (uids.length) {
+    const users = await selectRows(
+      db.from("users_self").select("phone,username").in("phone", uids)
+    );
+    const nameByPhone = {};
+    users.forEach((u) => {
+      nameByPhone[u.phone] = u.username;
+    });
+    members.forEach((m) => {
+      m.nickname = nameByPhone[m.user_id] || "";
+    });
+  }
+
   return ok(
     publicRoom(room, {
       role: mine.role,
@@ -788,6 +803,8 @@ const handlers = {
   "auth.register": auth.register,
   "auth.login": auth.login,
   "auth.profile": auth.profile,
+  "auth.email.sendCode": auth.emailSendCode,
+  "auth.email.verify": auth.emailVerify,
   "data.pull": data.pull,
   "data.saveTasks": data.saveTasks,
   "data.saveStats": data.saveStats,

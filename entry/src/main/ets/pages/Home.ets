@@ -3,9 +3,10 @@ import { promptAction } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppState } from '../model/AppState';
 import { themeOf, TaskItem, ThemeDef, FONT_DISPLAY, gainExp } from '../model/Types';
-import { Store, greet, genId, todayKey } from '../model/Store';
+import { Store, greet, genId, todayKey, formatMMSS } from '../model/Store';
 import { TabBar } from '../components/TabBar';
 import { CloudAiService, AiMessage, AiTodo } from '../service/CloudAiService';
+import { FocusSessionStore, remainingOf } from '../model/FocusSession';
 
 interface GuideStep {
   icon: string;
@@ -39,6 +40,7 @@ struct Home {
   @State customDuration: string = '';
   @State dragIndex: number = 0;
   @State showGuide: boolean = false;
+  private guideOwnerKey: string = '';
   @State guideStep: number = 0;
   @State bubbleH: number = 170;
   @State signedToday: boolean = false;
@@ -60,6 +62,12 @@ struct Home {
   private todayFinished: number = 0;
   private midnightTimerId: number = -1;
   private lastDayKey: string = '';
+  // 冷启动恢复专注页（只跳一次）
+  private focusLaunchAt: number = 0;
+  // 首页「专注进行中 / 已完成待确认」状态条：不做二次自动跳转，避免和自动恢复抢路由
+  @State focusBar: boolean = false;
+  @State focusBarText: string = '';
+  @State focusBarDue: boolean = false;
   // 问候语里的昵称做成 @State 镜像：build 里直接读 AppState.instance.user 的话，
   // 别的页面改了资料不会让这一行重绘（ArkUI 只重绘读到了变化状态的节点）。
   @StorageLink('qfProfileTick') @Watch('onProfileTick') profileTick: number = 0;
@@ -69,13 +77,17 @@ struct Home {
   private rectAi: TargetRect = { x: 0, y: 0, w: 0, h: 0 };
   private rectTodo: TargetRect = { x: 0, y: 0, w: 0, h: 0 };
   private rectTab: TargetRect = { x: 0, y: 0, w: 0, h: 0 };
-  private rootX: number = 0;
-  private rootY: number = 0;
+  // 根容器的窗口偏移。用 @State：它可能比子节点的 onAreaChange 晚一点才量到，
+  // 变一次就让引导遮罩重新算坐标，避免「先量的卡片」用旧偏移留下错位。
+  @State rootX: number = 0;
+  @State rootY: number = 0;
 
+  // 这里只存窗口全局坐标，换算成页面坐标放到 spot()（渲染时）做，
+  // 否则先测量的卡片会把「当时还没量到」的 rootY 永久烧进坐标里。
   private toRect(a: Area): TargetRect {
     return {
-      x: (a.globalPosition.x as number) - this.rootX,
-      y: (a.globalPosition.y as number) - this.rootY,
+      x: a.globalPosition.x as number,
+      y: a.globalPosition.y as number,
       w: a.width as number,
       h: a.height as number
     };
@@ -87,6 +99,7 @@ struct Home {
     this.refreshTasks();
     this.syncUserState();
     this.syncGreetName();
+    this.guideOwnerKey = AppState.userKey();
     this.checkGuide();
     this.loadAiTip();
     this.midnightTimerId = setInterval(() => {
@@ -98,7 +111,67 @@ struct Home {
         this.uiTick += 1;
         this.toast('新的一天，记得签到');
       }
+      // 顺手把状态条上的剩余时间刷一下（30 秒粒度够用）
+      this.refreshFocusBar();
     }, 30000);
+    // 冷启动 / 被系统回收后重进：上一段专注还在跑就直接回计时页
+    this.resumeFocusOnLaunch();
+  }
+
+  // 秒表是「startAt + 时长」算出来的，所以进程被杀也能恢复；
+  // 但恢复动作得在首页兜住，否则用户重进只看到首页，既不知道专注到点，也不知道离开了多久。
+  async resumeFocusOnLaunch(): Promise<void> {
+    this.focusLaunchAt = Date.now();
+    const s = await FocusSessionStore.load();
+    if (!s.active || !s.running || s.durationSec <= 0 || s.startAt <= 0) return;
+    setTimeout(() => {
+      if (this.showGuide) return;
+      if (!this.onHomeTop()) return;
+      router.pushUrl({ url: 'pages/Focus' }).catch((e: Object) => {});
+    }, 350);
+  }
+
+  // 异步检查期间用户可能已经点进别的页面，别把专注页压到它上面
+  private onHomeTop(): boolean {
+    try {
+      return router.getState().path === 'pages/Home';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 从桌面 / 其它应用回到首页：把专注状态摆到首页上（不自动跳页）。
+  // 之前这里会再 push 一次 Focus，冷启动时和 aboutToAppear 的恢复叠加成两层专注页，
+  // 用户看到的弹窗容易被另一层页面盖掉/被返回栈带回家。
+  async refreshFocusBar(): Promise<void> {
+    const s = await FocusSessionStore.load();
+    if (!s.active || s.durationSec <= 0 || s.startAt <= 0) {
+      this.focusBar = false;
+      this.focusBarDue = false;
+      return;
+    }
+    const now = Date.now();
+    const left = remainingOf(s, now);
+    const away = s.awaySec + (s.awayAt > 0 ? Math.max(0, Math.floor((now - s.awayAt) / 1000)) : 0);
+    this.focusBar = true;
+    this.focusBarDue = left <= 0;
+    const name = s.title.length > 0 ? s.title : '专注';
+    if (left <= 0) {
+      this.focusBarText = '「' + name + '」已到点，点这里确认这次专注算不算数';
+    } else if (!s.running) {
+      this.focusBarText = '「' + name + '」已暂停 · 剩余 ' + formatMMSS(left);
+    } else {
+      const awayMin = Math.max(1, Math.round(away / 60));
+      this.focusBarText = away >= 60
+        ? '专注进行中 · 剩余 ' + formatMMSS(left) + ' · 你已离开 ' + awayMin + ' 分钟'
+        : '专注进行中 · 剩余 ' + formatMMSS(left);
+    }
+  }
+
+  openFocus() {
+    if (!this.onHomeTop()) return;
+    this.focusBar = false;
+    router.pushUrl({ url: 'pages/Focus' }).catch((e: Object) => {});
   }
 
   aboutToDisappear() {
@@ -110,6 +183,21 @@ struct Home {
 
   onPageShow() {
     this.lastDayKey = todayKey();
+    // 账号变化（新注册/登录返回）时，为新账号弹出一次新手引导
+    if (AppState.userKey() !== this.guideOwnerKey) {
+      this.guideOwnerKey = AppState.userKey();
+      this.checkGuide();
+    }
+    // 先用本地数据立即渲染，再拉云端覆盖。
+    // syncFromCloud() 已登录时是云端往返（几秒），等它回来才刷新会出现
+    // 「登录返回后仍显示未登录 / 旧昵称」的空窗期。
+    // 有副作用的 checkInvite / maybeTodoRefresh 仍只放在云端同步后，避免重复弹窗。
+    this.refreshTodayStats();
+    this.refreshTasks();
+    this.syncUserState();
+    this.syncGreetName();
+    this.uiTick += 1;
+    this.refreshFocusBar();
     AppState.syncFromCloud().then(() => {
       this.refreshTodayStats();
       this.refreshTasks();
@@ -282,8 +370,12 @@ struct Home {
     return s >= 7 ? 15 : 10;
   }
 
+  private guideKey(): string {
+    return 'qf_home_guide_' + AppState.userKey();
+  }
+
   async checkGuide(): Promise<void> {
-    const seen: boolean = await Store.getBool('qf_home_guide', false);
+    const seen: boolean = await Store.getBool(this.guideKey(), false);
     if (seen) return;
     // 等首页布局完成（onAreaChange 量出目标坐标）后再弹出，避免高亮错位
     setTimeout(() => { this.showGuide = true; }, 700);
@@ -326,7 +418,16 @@ struct Home {
       r = this.rectTab;
     }
     const pad = 6;
-    return { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 };
+    // 目标还没量到尺寸时（极端情况）不挖洞，整屏压暗 + 气泡居中，避免镂空跑到 (0,0)
+    if (r.w <= 0 || r.h <= 0) {
+      return { x: this.screenW() / 2, y: this.screenH() / 2, w: 0, h: 0 };
+    }
+    return {
+      x: r.x - this.rootX - pad,
+      y: r.y - this.rootY - pad,
+      w: r.w + pad * 2,
+      h: r.h + pad * 2
+    };
   }
 
   screenW(): number {
@@ -335,6 +436,17 @@ struct Home {
 
   screenH(): number {
     return px2vp(display.getDefaultDisplaySync().height);
+  }
+
+  // 镂空下方 / 右侧剩余尺寸，避免出现负宽高
+  restH(afterY: number): number {
+    const v = this.screenH() - afterY;
+    return v > 0 ? v : 0;
+  }
+
+  restW(afterX: number): number {
+    const v = this.screenW() - afterX;
+    return v > 0 ? v : 0;
   }
 
   bubbleW(): number {
@@ -390,7 +502,7 @@ struct Home {
   finishGuide(): void {
     this.showGuide = false;
     this.guideStep = 0;
-    Store.setBool('qf_home_guide', true);
+    Store.setBool(this.guideKey(), true);
   }
 
   refreshTodayStats() {
@@ -570,6 +682,10 @@ struct Home {
         }
         .layoutWeight(1)
         .onRefreshing(() => { this.onRefresh(); })
+
+        if (this.focusBar) {
+          this.focusStatusBar()
+        }
 
         Column() {
           TabBar({ active: 'home' })
@@ -847,6 +963,33 @@ struct Home {
   }
 
   // ====== 待办 ======
+  // 专注状态条：到点未确认 / 还在跑 / 已暂停 三种文案，点击回专注页
+  @Builder
+  focusStatusBar() {
+    Row({ space: 9 }) {
+      Text('🍅').fontSize(15)
+      Text(this.focusBarText)
+        .fontSize(12.5)
+        .fontColor(this.t.ink)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      Text(this.focusBarDue ? '去确认' : '回到专注')
+        .fontSize(11.5)
+        .fontColor('#FFFFFF')
+        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .borderRadius(99)
+        .backgroundColor(this.focusBarDue ? this.t.tomato : this.t.leafDeep)
+    }
+    .width('100%')
+    .padding({ left: 16, right: 12, top: 10, bottom: 10 })
+    .backgroundColor(this.t.surface)
+    .border({ width: 1, color: this.t.line })
+    .borderRadius(14)
+    .margin({ left: 20, right: 20, bottom: 8 })
+    .onClick(() => { this.openFocus(); })
+  }
+
   @Builder
   todoHeader() {
     Row() {
@@ -1270,13 +1413,29 @@ struct Home {
         .backgroundColor('rgba(0,0,0,0.001)')
         .onClick(() => {})
 
-      // 遮罩：用超大边框在目标处留出镂空
+      // 遮罩：四块矩形拼出镂空。
+      // 之前用「1000 宽 border」画环形遮罩，ArkUI 会把超大 border 裁掉一部分，
+      // 高亮区右侧只留下一条竖向暗带（截图里的错位就是这样来的）。
       Column()
-        .width(this.spot().w)
+        .width('100%')
+        .height(this.spot().y > 0 ? this.spot().y : 0)
+        .backgroundColor('rgba(20,28,18,0.62)')
+        .position({ x: 0, y: 0 })
+      Column()
+        .width('100%')
+        .height(this.restH(this.spot().y + this.spot().h))
+        .backgroundColor('rgba(20,28,18,0.62)')
+        .position({ x: 0, y: this.spot().y + this.spot().h })
+      Column()
+        .width(this.spot().x > 0 ? this.spot().x : 0)
         .height(this.spot().h)
-        .borderRadius(18)
-        .border({ width: 1000, color: 'rgba(20,28,18,0.62)' })
-        .position({ x: this.spot().x, y: this.spot().y })
+        .backgroundColor('rgba(20,28,18,0.62)')
+        .position({ x: 0, y: this.spot().y })
+      Column()
+        .width(this.restW(this.spot().x + this.spot().w))
+        .height(this.spot().h)
+        .backgroundColor('rgba(20,28,18,0.62)')
+        .position({ x: this.spot().x + this.spot().w, y: this.spot().y })
 
       // 高亮描边
       Column()

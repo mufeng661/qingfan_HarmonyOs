@@ -42,7 +42,9 @@ struct Me {
   @State pLevel: number = 1;
   @State pExp: number = 0;
   @State pNextExp: number = 100;
-  private t: ThemeDef = themeOf(AppState.instance.themeKey);
+  // 必须是 @State：普通成员变量赋值不会触发重绘，
+  // 而 build 里也没读 uiTick，所以切主题只能等页面重建（切 tab）才生效。
+  @State t: ThemeDef = themeOf(AppState.instance.themeKey);
   private midnightTimerId: number = -1;
   private lastDayKey: string = '';
 
@@ -67,6 +69,13 @@ struct Me {
   }
 
   onPageShow() {
+    // 从「外观主题」页返回时同步最新主题：t 是 @State，只有重新赋值才会重绘
+    this.t = themeOf(AppState.instance.themeKey);
+    // 先用本地状态渲染一次，再拉云端覆盖。
+    // syncFromCloud() 已登录时是云端往返（几秒），把 syncUserState() 放在它的回调里，
+    // 会导致「登录成功返回本页却先显示未登录」的空窗期。
+    this.syncUserState();
+    this.uiTick += 1;
     AppState.syncFromCloud().then(() => {
       this.syncUserState();
       this.uiTick += 1;
@@ -344,6 +353,30 @@ struct Me {
 
   tierBgTo(): string {
     return tierOfLevel(this.pLevel).bgTo;
+  }
+
+  // 账号与安全一行：已登录显示脱敏邮箱（或手机号），未登录显示「未登录」
+  accountHint(): string {
+    const m = this.maskedPhone();
+    return m === '未绑定' ? '未登录' : '邮箱 ' + m;
+  }
+
+  private maskedPhone(): string {
+    const u = AppState.instance.user;
+    const p = u !== null ? u.phone : '';
+    if (p === '') return '未绑定';
+    if (p.indexOf('@') >= 0) {
+      const at = p.indexOf('@');
+      const local = p.slice(0, at);
+      const domain = p.slice(at);
+      const head = local.length > 2 ? local.slice(0, 2) : local.slice(0, 1);
+      return head + '***' + domain;
+    }
+    return p.length === 11 ? p.slice(0, 3) + '****' + p.slice(7) : p;
+  }
+
+  private loginHint(): string {
+    return this.maskedPhone() === '未绑定' ? '未登录' : '••••••••';
   }
 
   firstChar(): string {
@@ -806,7 +839,7 @@ struct Me {
   @Builder
   settingsList() {
     Column() {
-      this.settingItem('👤', '账号与安全', '手机号 138****6688', 'account')
+      this.settingItem('👤', '账号与安全', this.accountHint(), 'account')
       Divider().color(this.t.line)
       this.settingItem('🔔', '消息提醒', '专注、签到提醒', 'notify')
       Divider().color(this.t.line)
@@ -1014,11 +1047,9 @@ struct Me {
 
         if (this.settings === 'account') {
           Column() {
-            this.kvRow('绑定手机', '138****6688')
+            this.kvRow('绑定手机', this.maskedPhone())
             Divider().color(this.t.line)
-            this.kvRow('绑定微信', '已绑定')
-            Divider().color(this.t.line)
-            this.kvRow('登录密码', '••••••••')
+            this.kvRow('登录方式', this.loginHint())
             Text('✓ 账号已通过实名校验，安全等级：高')
               .fontSize(11).fontColor(this.t.ink3).margin({ top: 12 }).width('100%')
           }
