@@ -20,6 +20,7 @@
   - 鸿蒙端 `Login.ets` 改为仅「邮箱 + 密码」登录；新增 `pages/Register.ets`（邮箱、验证码(60s)、昵称、密码、确认密码、协议），注册成功即登录；登录页「没有账号？立即注册」`pushUrl` 到注册页；`Login.onPageShow` 检测到已登录自动退出，注册后连带回到发起登录的页面。
   - `CloudAuthService` 新增 `loginEmail` / `registerEmail`；`main_pages.json` 注册 `pages/Register`。
   - 构建：`assembleHap` → **BUILD SUCCESSFUL**。
+- 小程序端专注「离开检测」：`pages/focus` 增加 `onHide/onShow` 累计离开时长（`awaySec`，以 `startTs` 为准追平计时，后台挂起不影响剩余时间）；离开 ≥60s 回前台弹「这段时间算专注吗」（继续专注 / 记为中断）；到点时若累计离开 ≥60s 不再自动计入番茄，改为「计入番茄 / 记为中断（离开青番）」；专注中 `wx.setKeepScreenOn` 降低锁屏挂起。`FocusRecord` 增加 `awaySec`。平台限制：小程序无法读取其它 App 使用情况，只能基于前后台时长让用户自证。
 
 ### 2026-12-04
 
