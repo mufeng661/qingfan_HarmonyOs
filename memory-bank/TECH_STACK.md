@@ -46,7 +46,7 @@ entry/src/main/ets/
 
 | 分类 | action | 用途 |
 |---|---|---|
-| 账号 | `auth.register` / `auth.login` | 用户名+手机号+密码注册 / 手机号+密码登录，返回 `{ token, user }` |
+| 账号 | `auth.email.login` / `auth.email.register` | 邮箱+密码登录 / 邮箱验证码+密码+昵称注册，返回 `{ token, user }`；旧 `auth.login`/`auth.register`（手机号）与 `auth.email.verify`（验证码登录）保留 |
 | 房间 | `room.create` / `room.listMine` / `room.get` / `room.join` / `room.leave` / `room.delete` | 创建 / 我的房间 / 房间详情(含成员) / 加入 / 退出 / 解散 |
 | 留言 | `comment.list` / `comment.add` / `comment.like` / `comment.delete` | 列表 / 发表(支持 parentId 回复) / 点赞 / 删除 |
 | 自习室 | `room.kick` / `focus.start` / `focus.record` / `room.settle` | 房主移除成员 / 标记正在专注 / 上报房间专注时长 / 每日定时结算（达标天数、未达标移出）。房间支持 6 位房间号 + 8 位加入码、`daily_min` 每日最低专注 |

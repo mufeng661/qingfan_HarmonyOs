@@ -96,4 +96,32 @@ export class CloudAuthService {
     }
     return r.data.user;
   }
+
+  // 邮箱 + 密码登录（常规登录）
+  static async loginEmail(email: string, password: string): Promise<AuthUser> {
+    const data: Record<string, Object> = {};
+    data['email'] = email;
+    data['password'] = password;
+    const text = await CloudFnService.call('auth.email.login', data, email);
+    const r = JSON.parse(text) as AuthResp;
+    if (!r.success) {
+      throw new Error(errMsg(r.error));
+    }
+    return r.data.user;
+  }
+
+  // 邮箱注册：邮箱验证码 + 密码 + 昵称；成功即登录
+  static async registerEmail(email: string, code: string, password: string, username: string): Promise<AuthUser> {
+    const data: Record<string, Object> = {};
+    data['email'] = email;
+    data['code'] = code;
+    data['password'] = password;
+    data['username'] = username;
+    const text = await CloudFnService.call('auth.email.register', data, email);
+    const r = JSON.parse(text) as AuthResp;
+    if (!r.success) {
+      throw new Error(errMsg(r.error));
+    }
+    return r.data.user;
+  }
 }

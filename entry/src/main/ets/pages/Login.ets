@@ -4,19 +4,17 @@ import { AppState } from '../model/AppState';
 import { themeOf, UserProfile, ThemeDef, FONT_DISPLAY, expForLevel } from '../model/Types';
 import { CloudAuthService, AuthUser } from '../service/CloudAuthService';
 
+// 登录页：邮箱 + 密码。没有账号时点「立即注册」进入 Register 页
+// （注册需邮箱验证码 + 密码 + 昵称，注册成功即登录）。
 @Entry
 @Component
 struct Login {
   @State email: string = '';
-  @State code: string = '';
-  @State username: string = '';
+  @State password: string = '';
   @State agreed: boolean = false;
   @State loading: boolean = false;
-  @State sending: boolean = false;
-  @State countdown: number = 0;
   @State sway: boolean = false;
   private swayTimerId: number = -1;
-  private countTimerId: number = -1;
   private t: ThemeDef = themeOf(AppState.instance.themeKey);
 
   aboutToAppear() {
@@ -29,7 +27,14 @@ struct Login {
 
   aboutToDisappear() {
     if (this.swayTimerId !== -1) clearInterval(this.swayTimerId);
-    if (this.countTimerId !== -1) clearInterval(this.countTimerId);
+  }
+
+  // 已登录（例如注册成功返回）时直接关闭登录页
+  onPageShow(): void {
+    const u = AppState.instance.user;
+    if (u && u.phone.length > 0) {
+      router.back();
+    }
   }
 
   private isEmailValid(): boolean {
@@ -62,45 +67,6 @@ struct Login {
     await AppState.saveUser();
   }
 
-  // 发送邮箱验证码（60s 倒计时）
-  private async sendCode() {
-    if (this.countdown > 0 || this.sending) return;
-    if (!this.isEmailValid()) {
-      promptAction.showToast({ message: '请输入正确的邮箱地址', duration: 1500 });
-      return;
-    }
-    this.sending = true;
-    try {
-      const devCode = await CloudAuthService.sendEmailCode(this.email.trim());
-      this.sending = false;
-      this.startCountdown();
-      if (devCode.length > 0) {
-        this.code = devCode;
-        promptAction.showToast({ message: '验证码已发送（开发模式已自动填入）', duration: 2200 });
-      } else {
-        promptAction.showToast({ message: '验证码已发送到邮箱，请查收', duration: 1800 });
-      }
-    } catch (e) {
-      this.sending = false;
-      promptAction.showToast({ message: this.msgOf(e as Object), duration: 1800 });
-    }
-  }
-
-  private startCountdown() {
-    this.countdown = 60;
-    if (this.countTimerId !== -1) clearInterval(this.countTimerId);
-    this.countTimerId = setInterval(() => {
-      if (this.countdown > 0) {
-        this.countdown -= 1;
-      }
-      if (this.countdown <= 0) {
-        this.countdown = 0;
-        clearInterval(this.countTimerId);
-        this.countTimerId = -1;
-      }
-    }, 1000);
-  }
-
   private async doLogin() {
     if (!this.agreed) {
       promptAction.showToast({ message: '请先勾选同意《用户协议》与《隐私政策》', duration: 2000 });
@@ -110,14 +76,14 @@ struct Login {
       promptAction.showToast({ message: '请输入正确的邮箱地址', duration: 1500 });
       return;
     }
-    if (!/^\d{6}$/.test(this.code.trim())) {
-      promptAction.showToast({ message: '请输入 6 位验证码', duration: 1500 });
+    if (this.password.length < 6) {
+      promptAction.showToast({ message: '请输入密码（至少 6 位）', duration: 1500 });
       return;
     }
     if (this.loading) return;
     this.loading = true;
     try {
-      const au = await CloudAuthService.verifyEmailCode(this.email.trim(), this.code.trim(), this.username.trim());
+      const au = await CloudAuthService.loginEmail(this.email.trim(), this.password);
       await this.applyAuthUser(au);
       this.loading = false;
       promptAction.showToast({ message: '登录成功', duration: 1200 });
@@ -173,7 +139,7 @@ struct Login {
             .fontSize(18)
             .fontColor(this.t.ink)
             .width('100%')
-          Text('输入邮箱获取验证码，未注册将自动创建账号')
+          Text('使用注册时的邮箱与密码登录')
             .fontSize(11.5)
             .fontColor(this.t.ink3)
             .width('100%')
@@ -197,52 +163,16 @@ struct Login {
           .borderRadius(14)
           .border({ width: 1, color: this.t.line })
 
-          // 验证码 + 发送
-          Row({ space: 10 }) {
-            Row() {
-              TextInput({ placeholder: '6 位验证码', text: this.code })
-                .type(InputType.Number)
-                .fontSize(15)
-                .fontColor(this.t.ink)
-                .placeholderColor(this.t.ink3)
-                .backgroundColor(Color.Transparent)
-                .layoutWeight(1)
-                .maxLength(6)
-                .onChange((v: string) => { this.code = v; })
-            }
-            .layoutWeight(1)
-            .height(50)
-            .padding({ left: 16, right: 16 })
-            .backgroundColor(this.t.surface)
-            .borderRadius(14)
-            .border({ width: 1, color: this.t.line })
-
-            Row() {
-              Text(this.sending ? '发送中…' : (this.countdown > 0 ? (this.countdown + 's') : '获取验证码'))
-                .fontSize(12.5)
-                .fontColor(this.countdown > 0 ? this.t.ink3 : this.t.leafDeep)
-                .fontWeight(FontWeight.Medium)
-            }
-            .height(50)
-            .padding({ left: 14, right: 14 })
-            .borderRadius(14)
-            .backgroundColor(this.t.leafSoft)
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => { this.sendCode(); })
-          }
-          .width('100%')
-          .margin({ top: 12 })
-
-          // 昵称（首次注册可选）
+          // 密码
           Row() {
-            TextInput({ placeholder: '昵称（首次登录可留空）', text: this.username })
+            TextInput({ placeholder: '密码（至少 6 位）', text: this.password })
+              .type(InputType.Password)
               .fontSize(15)
               .fontColor(this.t.ink)
               .placeholderColor(this.t.ink3)
               .backgroundColor(Color.Transparent)
               .layoutWeight(1)
-              .maxLength(12)
-              .onChange((v: string) => { this.username = v; })
+              .onChange((v: string) => { this.password = v; })
           }
           .width('100%')
           .height(50)
@@ -253,7 +183,7 @@ struct Login {
           .margin({ top: 12 })
 
           Row() {
-            Text(this.loading ? '登录中…' : '登录 / 注册')
+            Text(this.loading ? '登录中…' : '登录')
               .fontSize(15)
               .fontWeight(FontWeight.Bold)
               .fontColor('#FFFFFF')
@@ -267,6 +197,22 @@ struct Login {
           .justifyContent(FlexAlign.Center)
           .margin({ top: 18 })
           .onClick(() => { this.doLogin(); })
+
+          Row() {
+            Text('没有账号？')
+              .fontSize(13)
+              .fontColor(this.t.ink3)
+            Text('立即注册')
+              .fontSize(13)
+              .fontColor(this.t.leafDeep)
+              .fontWeight(FontWeight.Medium)
+              .onClick(() => {
+                router.pushUrl({ url: 'pages/Register' });
+              })
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .margin({ top: 16 })
 
           this.agreementRow()
         }

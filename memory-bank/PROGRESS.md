@@ -8,7 +8,92 @@
 
 ## 进度记录
 
-### 2026-10-12
+### 2026-12-08
+
+- **D7 免打扰时段可自定义**：`Notify.ets` 的「开始时间 / 结束时间」由空回调改为 `TimePickerDialog`（24 小时制），选择后写回 `quietStart/quietEnd` 并 `commit()` 持久化（`qf_notify`），`AppState.inQuietHours()` 据此抑制通知；选择后弹 Toast 回显。
+- **D2 孤儿页清理**：删除 `pages/AddTask.ets`、`pages/AIAssistant.ets`（全项目零引用）并从 `main_pages.json` 移除；`Rank`/`StudyRoomFocus` 此前已删，当前注册页与目录一致（19 个）。
+- 文档校正：`TASKS.md` 按实勾选 D7/D5/D12/D2，D4 标注「已由邮箱验证码替代」；`REVIEW.md` 更新成员昵称、schema、孤儿页、身份（邮箱）；`PROGRESS.md` 补本条目。
+- 构建：`assembleHap` → **BUILD SUCCESSFUL**（24s）。
+
+- **登录 / 注册分离（邮箱 + 密码）**：
+  - 云函数 `auth.js` 新增 `emailLogin`（邮箱+密码校验，`NO_ACCOUNT`/`NO_PASSWORD`/`BAD_CREDENTIALS`）与 `emailRegister`（6 位验证码 + 密码≥6 + 昵称≤12，`EMAIL_EXISTS`/`CODE_*`；兼容旧验证码登录自动创建的无密码账号，可直接补设密码）；`index.js` 注册 `auth.email.login` / `auth.email.register`，已部署并实测（`NO_ACCOUNT` / `NO_CODE` 正常）。
+  - 鸿蒙端 `Login.ets` 改为仅「邮箱 + 密码」登录；新增 `pages/Register.ets`（邮箱、验证码(60s)、昵称、密码、确认密码、协议），注册成功即登录；登录页「没有账号？立即注册」`pushUrl` 到注册页；`Login.onPageShow` 检测到已登录自动退出，注册后连带回到发起登录的页面。
+  - `CloudAuthService` 新增 `loginEmail` / `registerEmail`；`main_pages.json` 注册 `pages/Register`。
+  - 构建：`assembleHap` → **BUILD SUCCESSFUL**。
+
+### 2026-12-04
+
+- 数据库补齐（`cloudfunctions/studyRoomFunctions`）：
+  - `schema.sql` 重写为与线上完全一致的 **7 张表**：新增 `email_codes_self`；`users_self.phone` 改 `VARCHAR(128) NOT NULL`（邮箱登录复用）；`rooms_self.room_no` 去掉默认值、`join_code` 加 `UNIQUE`、`daily_min` 默认 30；`room_members_self.room_id` 统一 `VARCHAR(32)` 并补 `nickname`/`focus_days`；`user_data_self` 改为 `user_id` 主键 + LONGTEXT。
+  - `migrate-2026-12-03.sql` 修正第 3 节 `user_data_self` 结构，并新增第 6 节补齐：`phone` 放宽、建 `email_codes_self`、成员昵称/专注日历列、`daily_min` 默认值、`room_no` 去默认、user_data 转 LONGTEXT；另加 1.3a join_code 去重语句（防建唯一索引时报 1062）。
+  - 本环境 `cloud1-d5g8q89yd66340db4` 已执行：加 `uk_rooms_join_code`、`room_members_self.room_id`→`VARCHAR(32)`、`rooms_self.room_no` 去默认、`user_data_self` 四列转 LONGTEXT；新脚本对现有表执行 `CREATE IF NOT EXISTS` 语法校验通过。
+
+### 2026-12-03
+
+- D11：重写云端建表脚本，新环境可一键还原线上结构。
+  - `schema.sql`：由 4 张表（`users_self` / `rooms_self` / `room_members_self` / `comments_self`）补成 6 张——`rooms_self` 加 `join_code`(CHAR(8), UNIQUE) 与 `daily_min`；`room_members_self` 加 `focus_minutes`/`today_minutes`/`today_date`/`streak_days`/`total_days`/`last_met_date`/`focusing`/`last_active_at`/`updated_at`，`room_id` 改 `VARCHAR(32)`；新增 `user_data_self`（tasks/records/stats/profile 用 LONGTEXT，避免个别脏字段导致整次保存失败）与 `ai_usage_self`（`used` 列，唯一键 `user_id+usage_date`）。
+  - 新增 `migrate-2026-12-03.sql`：供已有库逐条补列（每条独立语句，1060/1061 可忽略），含旧 `room_id CHAR(36)` → `VARCHAR(32)` 与旧房间 `join_code` 回填（MD5 前 8 位，幂等）。
+  - 脚本与 `index.js` / `auth.js` / `data.js` / `ai.js` 实际读写的表、列、唯一键逐项核对过；未改云函数逻辑。迁移脚本需在各环境执行一次（运维动作）。
+  - 实测坑：CloudBase「SQL 编辑器」一次只向服务端提交一条语句，整段粘贴会在第二条 `ALTER` 处报 `1064 near 'ALTER TABLE ...'`。`migrate-2026-12-03.sql` 已改为逐条编号（去掉 `AFTER` 子句），`schema.sql` 头部也注明「逐个 CREATE TABLE 执行」。
+- 文档同步（只改文档，不动代码），消除「文档说没做、其实已做」与「代码已改、文档还写老行为」两类偏差：
+  - `TASKS.md`：D 区原 C1–C6 与 §C 编号冲突，统一改为 D6–D1；据实勾选 C1（`focus.record` + 成员专注时长已上线）、C4（专注统计已上云），C2/C3/C5 分别降为 D5/D4/D2；D8/D7 补现状说明；新增 D11（`schema.sql` 补齐 `join_code`/`daily_min`/成员统计列/`user_data_self`/`ai_usage_self`）与 D12（重新部署 `studyRoomFunctions`）。
+  - `PRD.md`：FR-4 与验收 3.1 的「点通知回今日」改为「点通知保持当前页面栈、冷启动补到成果页」；页面清单标注 `Rank` / `StudyRoomFocus` 已无入口。
+  - `ARCHITECTURE.md`：补齐首屏分发（`index > 1` 时 `back()` 回恢复页 + 1.2s 兜底）、待办模式完成卡流程、`qf_complete_pending_<userKey>` 落盘、完成通知不带 `qfPage`、`EntryAbility.routeTo` 的完成页保护；组件表新增 `model/CompletePending.ets`。
+  - `DATA_MODEL.md`：`RoomMember` 注明专注时长已返回、仅 `nickname` 待补；§3.2 云表待办改为「已实现 + 仍缺 nickname / schema 列」；存储表新增 `qf_complete_pending_<userKey>`。
+  - `DESIGN.md`：专注页补充「完成卡（再来一轮 / 完成）」与首页状态条交互。
+  - `REVIEW.md`：P1 收窄为「成员昵称」；P2「专注统计未上云」标记已解决；新增 `schema.sql` 落后、死页面两项并指向 D11/D2；三端存储说明改为鸿蒙已通过 `data.*` 云备份。
+
+### 2026-10-19
+
+- 修复「后台到点后点通知回 App，完成页被待办顶掉」：
+  - 根因：`NotifyService.publishFocusDone` 的通知 wantAgent 带 `qfPage=pages/Home`，点通知 → `EntryAbility.onNewWant` → `routeTo` → `pushUrl(Home)`，直接把刚弹出的 Complete 盖住，用户看到的就是待办页。
+  - 通知不再跳页：`publish` 增加目标页参数，完成通知传空串（只把应用切回前台、保持当前页面栈），「发送测试通知」仍回首页；`EntryAbility.routeTo` 再加一道保护——栈顶是 `pages/Complete` 时忽略任何外部跳转。
+  - 冷启动兜底：新增 `model/CompletePending.ets`，`finishFocus(true)`（任务模式）把结算结果（任务/时长/离开时长/经验）落盘；点「完成」、点「再来一轮」、记为中断时清除。`Index` 启动时若有待展示结果就直接进 `pages/Complete`，`Complete` 再从盘里补参数（router 参数在进程回收后会丢），返回键统一回首页。
+- 修复「完成页（Complete）闪一下就回首页」：根因是 **鸿蒙默认开启页面栈恢复**（router 的 `recoverable`）。在 App 外到点、进程被系统回收后重进，系统会把上次的 `[Home, Complete]` 栈恢复回来，同时 `loadContent` 又把 `pages/Index` 压在最上面；Index 400ms 后的 `router.replaceUrl(goTo)` 替换的正是栈顶，于是完成页被顶成首页。
+  - 第一版用 `getState().path` 判断，遇到 path 拿不到时会直接跳过跳转 → 卡在品牌页。
+  - 现在改看 `getState().index`（从 1 起算）：`>1` 说明下面还有恢复的页面，直接 `router.back()` 退回去（卡片有目标页则 `replaceUrl(target)`）；`=1` 才按首屏分发。另加 1.2 秒最终兜底：还停在 Index 就强制 `replaceUrl(goTo)`，不可能再卡死；启动时打 `Index launch: stackIndex=…` 的 HiLog 便于复核。
+- 修复「完成专注后直接跳首页」：任务模式完成时不再 `router.replaceUrl(Complete)` 自动导航，改为在本页弹完成卡（🎉 专注完成 / 本次 X 分钟 · 番茄 +1 · 经验 +20），按钮「再来一轮」（重置本轮并允许重新持久化）/「完成」（进成果页，路由失败兜底回首页）；完成卡上按返回键等同「完成」。
+- 顺手修结算写盘竞态：`finishFocus` 原来先 `pauseTimer()`（内部 `persistSession()` 写回 active）再 `clear()`，两个 Preferences 写入抢执行顺序，慢一步就会把刚结完的会话「复活」成待确认。现在 `finishFocus` 直接停表、不走 `persistSession`，并给 `persistSession` 加 `settled` 保护。
+- 修复「完成提示弹出后没点按钮就回首页、且没有离开提示」：
+  - 根因一：首页 `onPageShow` 又 `pushUrl(Focus)` 一次，与冷启动的自动恢复叠成两层专注页；被覆盖/销毁的那一层在 `aboutToDisappear` 里走 `running=false` 分支把会话 `clear()` 掉，上层再恢复就只剩空白专注页，用户一返回就是首页且看不到任何提示。
+  - 对策：首页不再二次自动跳转，改为底部「专注状态条」（专注进行中 · 剩余 / 已暂停 · 剩余 / 已到点，点这里确认），点击才进 `pages/Focus`；30 秒随首页定时器刷新。
+  - 根因二：`Focus.aboutToDisappear` 只要 `running=false` 就清会话，到点待确认（`showFinishCheck`）和暂停都会被误清。改为新增 `settled` 标记，只有 `finishFocus` 真正结算后才清；暂停/待确认会话保留，重进仍能恢复。
+  - `awayPanel` 的「记为中断」直接按「离开青番」结算，不再绕到退出面板（那里的主按钮是「后台继续」，容易点错）。
+- 专注回访与防丢（用户反馈三连修）：
+  - 重进 app 落回首页、看不到完成/离开提示：新增 `Home.resumeFocusOnLaunch()`（冷启动）/ `checkFocusOnReturn()`（回前台），检测到 `FocusSession` 仍在跑就自动回 `pages/Focus`，由 `applySession` 走同一套 `onDue(true)` 到点确认；未到点但本次离开 ≥1 分钟也回专注页弹「欢迎回来」。离开提示用 `AppStorage qfFocusAwayPrompted` 去重，避免从专注页返回首页被反复弹。
+  - 返回键 / 侧滑返回无提示、计时却还在后台跑：`Focus` 新增 `onBackPress()`，专注已开始就先弹确认；面板改为「后台继续（保留计时 + 通知栏倒计时）」/「提前退出（记一次中断）」，结算跳转用 `allowBack` 放行，避免二次拦截。
+  - 点其它任务却进入正在进行的任务：`restoreSession()` 抽出 `applySession()`，并在恢复前比对本次传入的 taskId/roomId；不一致且旧会话有剩余时间时弹「保留原专注 / 放弃并开始」，不再静默覆盖。
+- 专注可信度：到点时不盲目计入番茄——`onDue()` 先看本轮累计 `awaySec`，≥60 秒就弹「这次专注算数吗？」（计入番茄 / 记为中断「离开青番」）。`FocusSession.awayAt` 落盘，进程被杀也能补回离开时长；`FocusRecord.awaySec` 随记录保存，后续可做「后台占比」统计。平台限制：鸿蒙不开放查询其它应用使用情况，所以无法直接判断用户在刷抖音，只能基于前后台时间 + 用户自证。
+
+- 专注后台可靠性：
+  - 新增 `model/FocusSession.ets`：会话写入 `qf_focus_session_<user>`，剩余时间永远由 `startAt + durationSec` 计算，JS 定时器只负责刷新界面。
+  - `Focus.aboutToDisappear` 不再 `stopTimer()`：返回键离开后计时继续（通知栏实况窗由系统走时），再次进入/冷启动自动恢复并追平。
+  - `onPageHide/onPageShow` 记录离开青番的时长，≥60 秒回前台弹「欢迎回来：继续专注 / 记为中断」，不再假装能监控抖音等第三方应用（鸿蒙不开放该能力）。
+  - 后台补结算时 `endAt` 取 `startAt + elapsed`（到点时刻），不会记成回前台的时间；结算后不会再把已清空的会话写回。
+  - 专注中通知的点击目标改为 `pages/Focus`，从其它应用一键回到计时页。
+
+- 修复首页新手引导高亮错位（第二处）：`toRect()` 之前把「测量当时的 rootX/rootY」直接减进坐标里，先完成测量的卡片（今日挑战）在根容器偏移还没量到时被永久写死，镂空比实际卡片低约一个状态栏。改为 `onAreaChange` 只存窗口全局坐标，`spot()` 渲染时再用 `@State rootX/rootY` 换算成页面坐标，偏移晚到也会自动重算。
+
+- 修复首页新手引导遮罩错位：原方案用「1000 宽 border」在目标处挖洞，ArkUI 会裁掉超大 border，只剩右侧一条竖向暗带。改为上下左右 4 块矩形拼镂空（`restH/restW` 防负值），目标未量到尺寸时退化为整屏压暗 + 气泡居中，不再出现 (0,0) 错位。
+
+- 引导页按钮：右上角「跳过」改为「下一步」（逐页推进，不再一键跳过），最后一页隐藏；底部主按钮统一为非末页「下一步」、末页「完成」（回放模式同样如此，原回放模式每页都显示「完成」）。
+
+- 「最佳专注时段」改为真实分析：新增 `model/FocusInsight.ets`（按 `FocusRecord.startAt` 的小时聚合近 30 天，连续 2 小时窗口排序，给出时段/占比/样本天数/今日最佳窗口）；`CloudAiService` 把 `focusDays`/`focusTotalMinutes`/`focusByHour`/`bestFocusSlots`/`todayBestSlot` 一并上送（补上了此前缺失的 `weekFocusMinutes`）。
+- 云函数 `ai.js`：`contextText` 输出真实时段分布，system prompt 强制「时段类问题只按真实数据作答、样本不足直说」；`knowledge.js` 增加「专注时段分析口径」规则（16 条）。
+- `AIChat` 离线兜底 `focusSlotReply()` 用同一套分析，建议卡片提问改为「我最容易专注的时段是什么时候？请按我的真实专注记录分析」，删除写死的 14:00–16:00。
+- AI 会话升级：
+  - 新增 `model/ChatModel.ets`（消息/卡片/会话类型 + 标题/时间/搜索片段/本地工单卡）与 `service/ChatSessionService.ets`（多会话持久化、当前会话、旧 `qf_ai_chat_*` 记录迁移）。
+  - `AIChat` 顶栏加「＋ 新建」「🕘 历史」，历史面板支持关键词搜索（标题 + 全部消息，命中处截片段）、点切换、× 删除；清空按钮只清当前对话。
+  - 消息支持 `ticket` / `activity` / `notice` 三种结构化卡片，卡片渲染在气泡内（角标 + 标题 + 键值行 + 操作条）；云端没给卡片但用户报障时本地补工单卡。
+- 云函数 RAG：新增 `knowledge.js`（15 条青番规则 + 中文 bigram 检索），`ai.chat` 命中 top3、`ai.insight` 命中 top2 注入 system prompt 并回传 `refs`；`ai.chat` 解析模型输出 `todos` / `card` 两类 JSON 块并做白名单收敛。
+- ⚠️ 云函数改动需在 CloudBase 重新部署 `studyRoomFunctions` 才生效；客户端未部署时会走本地 fallback（无卡片/规则的普通回复）。
+- 加宽 AI 消息气泡：`bubbleMaxW()` 由 `min((屏宽-66)*0.76, 320)` 改为 `min(屏宽-72, 340)`，长回复基本占满内容区，短消息仍按内容收窄。
+- 修复 AI 长回复溢出气泡/被屏幕裁切：气泡是自适应宽度，内部 `width('100%')` 会以祖先 Row 宽度（整行）为基准，导致气泡被撑到「整行 + 头像」宽。改为 `bubbleMaxW()` 计算具体 vp 上限（`min((屏宽-66)*0.76, 320)`）并传给 `constraintSize`，块级嵌套去掉百分比宽度（代码块/分隔线用具体宽度），文本加 `WordBreak.BREAK_WORD` 兜住长串英文。
+- 新增 `model/Markdown.ets` 轻量 Markdown 解析器（无三方依赖）：块级 标题/段落/无序列表/有序列表/代码块/引用/分隔线，行内 `**加粗**`、`*斜体*`、`` `代码` ``；未闭合围栏、空行后的有序列表计数、列表缩进层级都做了兜底。
+- `AIChat.ets` 的 AI 气泡由 `Text(m.text)` 改为 `mdBody()` 按块渲染（`ForEach` + `Text/Span`），标题分级、列表圆点/序号缩进、代码块等宽 + `surface2` 底色、引用左侧竖线、分隔线；解析结果按文本缓存在 `mdCache`，避免输入时整屏重解析。
+- 构建报错 `Error Code: 00308018 Unknown Error` 排查：不是 ArkTS 代码问题——`ArkCompile.beforeTask` 用 `fs-extra.removeSync` 清旧产物，被 CodeBuddy 的 safe-delete 垫片劫持到 `genie-trash\win32-x64.exe`，该进程 `ETIMEDOUT` 后异常被 hvigor 包成 00308018。规避：构建前设 `CODEBUDDY_SAFE_DELETE_ENABLED=0`（已写入 `AGENTS.md` 构建命令）。
+- 修 `service/ScreenState.ets` 真实编译错误：`commonEventManager.unsubscribe()` 返回 `void`，没有 Promise 重载，`.catch()` 报 `Property 'catch' does not exist on type 'void'`；改为 `unsubscribe(sub, (err: BusinessError) => {})`。
+- 构建：`assembleHap` → BUILD SUCCESSFUL。
 
 - 修复徽章图标不显示：BadgeIcon 的 SVG path 令牌化有误——一段数字串（如 0-6-2.5）被当成单数字 parseFloat，坐标全乱只剩小短线；新增 splitNumbers 按负号/小数点拆分为单数字令牌，离线仿真验证全部图标坐标范围正确（0~24 内）。
 - 3D 金币弹窗恢复：抽成公共组件 components/CoinBadge.ets（Canvas 柱面 + PanGesture 拖动旋转，@Prop glyph 显示徽章 emoji），“我的”页徽章弹窗与 Badges 独立页详情弹窗共用；弹窗宽度统一 300。
@@ -104,7 +189,8 @@
 
 ## 已知问题 / 依赖后端
 
-- 云函数无 `focus.record` 与成员 `nickname/focus_minutes`，故成员真实昵称/真实时长排行暂不可得。
+- （已解决 09-30）云函数 `focus.record` 与成员 `focus_minutes/today_minutes/streak_days/total_days/focusing` 均已上线，真实时长排行可用。
+- 仍未解决：`room.get` 的成员列表未 join `users_self.username`，成员 `nickname` 缺失，非本人显示「用户 …末6位」（见 `TASKS.md` D5）。
 - （已解决 09-30）`room.create` 的 `room_no` 唯一约束冲突、`room.listMine` 的 `member_count` 恒为 1、该环境不可访问。
 
 - 徽章配色改为稀有度阶段色（用户反馈：要视频的样式而非彩虹色）：BadgeItem 新增 tier 字段（0未解锁/1青铜/2白银/3黄金/4钻石），BADGE_TIER_GOALS 定义各徽章升阶阈值（b1 streak 7/14/30/60；b2 累计番茄 10/50/200/500；b3 专注分钟 6000/12000/30000/60000；b4 今日数÷目标倍数 1/2/3/5）；Badges.ets recalcBadges 计算并持久化；CoinBadge.ets 彩虹风车改为阶段主色/亮色交替纹路 + 阶段暗色侧面，币心图案色随阶段；弹窗胶囊显示「已获得 · 阶段名」；AppState copyBadges/reconcileBadges 同步 tier（旧存档默认按已获得=青铜）。构建 BUILD SUCCESSFUL。
@@ -261,6 +347,391 @@
 验证图：`.workbuddy/web_badge_verify_2026-10-13.png`。
 
 **遗留提示**：`cloudfunctions/studyRoomFunctions/data.js` 的 `saveProfile` 字段级合并**需重新部署云函数才生效**。
+
+---
+
+## 2026-10-16 · 修复：切换主题后当前页不刷新，要切页才生效
+
+### 现象
+
+切换外观主题后当前页面颜色不变，切到其他界面（tab）再回来才生效。
+
+### 根因（两个问题叠加）
+
+1. **`t` 不是响应式变量**：22 个页面统一写成 `private t: ThemeDef = themeOf(...)`
+   （`About` / `AddTask` / `Home` / `Me` / …），普通成员变量赋值不会让 ArkUI 重绘。
+2. **`uiTick += 1` 是无效触发器**：`Me.ets` 里 `this.uiTick` 出现 7 次，**全部是 `+= 1` 赋值，
+   `build` 里从未读取**。ArkUI 只重绘「读到了变化状态」的节点，所以自增 `uiTick` 不起任何作用
+   （项目里那句「uiTick 从没被 build 读过」的注释其实早就点出了这个坑）。
+3. 之所以「切到其他界面就对了」：`TabBar` 用 **`router.replaceUrl`** 切 tab，页面会**重建**，
+   重建时 `aboutToAppear` 重新算了一次 `t`，主题于是生效 —— 这正是用户观察到的现象。
+
+### 修复
+
+| 文件 | 改动 |
+|---|---|
+| `pages/Me.ets` | `t` 改为 **`@State`**；`onPageShow()` 补 `this.t = themeOf(AppState.instance.themeKey)`（覆盖从其他页返回的场景） |
+| `pages/ThemePicker.ets` | `t` 改为 **`@State`**（选中后本页立刻换色） |
+
+- 主题切换入口只有两处（`Me` 设置弹层里的主题列表、`ThemePicker`），均已覆盖。
+- `themeOf()` 返回的是 `THEMES` 里的**常量对象引用**，所以切到不同主题时引用必然不同，`@State` 能检测到；
+  重复赋同一主题则引用相同、自动跳过，不会产生无谓重绘。
+
+验证：`assembleHap` → **BUILD SUCCESSFUL**。
+
+> **遗留隐患**（本次未动）：其他页面里的 `uiTick += 1` 同样是无效自增。它们目前「能用」是因为
+> 真正的刷新来自同一个函数里被赋值的 `@State`（如 `loggedIn`、`signedToday`）。
+> 新增状态时**不要**依赖 `uiTick` 触发刷新，直接用 `@State`。
+
+---
+
+## 2026-10-15 · 修复：登录成功后「我的」页先显示未登录，几秒后才刷新
+
+### 现象
+
+登录成功 `router.back()` 回到「我的」页，页面先渲染成未登录（游客视图），约几秒后才跳变成登录态。
+
+### 根因
+
+`Me.onPageShow()` 把状态同步整个塞进了云端请求的回调里：
+
+```ts
+onPageShow() {
+  AppState.syncFromCloud().then(() => {   // 已登录时这是真实的云端往返
+    this.syncUserState();                 // loggedIn / 昵称等在这里才被赋值
+    this.uiTick += 1;
+  });
+}
+```
+
+`AppState.syncFromCloud()` 开头是 `if (!AppState.isLoggedIn()) return;` —— **未登录时会立即返回**，
+所以平时根本看不出问题；而登录成功后它变成真实网络请求，要等几秒回来才执行 `syncUserState()`，
+这期间 `loggedIn` 仍是 false，于是先渲染「未登录」再跳变。
+
+### 修复
+
+两处页面统一改成「**先用本地状态渲染，再拉云端覆盖**」：
+
+| 文件 | 改动 |
+|---|---|
+| `pages/Me.ets` | `onPageShow()` 先 `syncUserState()` + `uiTick += 1`，再 `syncFromCloud().then(...)` 刷新一次 |
+| `pages/Home.ets` | 同理：先本地刷新（`refreshTodayStats` / `refreshTasks` / `syncUserState` / `syncGreetName`），再拉云端覆盖 |
+
+两个注意点：
+
+1. **有副作用的逻辑仍只放在云端回调之后** —— `Home` 的 `checkInvite()` / `maybeTodoRefresh()`（会弹窗）保持原位，避免本地那次也触发导致重复弹窗。
+2. **写入顺序是安全的** —— `syncUserState()` 里的 `saveUser()` 会先记下 `lastProfilePushAt`，紧接着的 `pullCloud()` 据此避免用云端旧值覆盖刚保存的资料（这套防抖机制本来就在）。
+
+验证：`assembleHap` → **BUILD SUCCESSFUL**，无 lint 报错。
+
+---
+
+## 2026-10-15 · 登录页：去掉演示账号 + 协议改为勾选确认
+
+### 去掉演示账号
+
+删除 `pages/Login.ets` 里的「演示账号：13800008888 · 密码 123456」提示。
+同时把手机号输入框的预填值 `138 0000 8888` 一并清空 —— 这行预填本来就是配合那行提示做演示用的，
+提示删掉后留着预填反而误导（用户并不知道密码）。
+
+### 协议改为勾选确认
+
+| 位置 | 改动 |
+|---|---|
+| `@State agreed` | 新增，登录/注册共用 |
+| `agreementRow()` | 新增 Builder：勾选框 + 「我已阅读并同意《用户协议》与《隐私政策》」，替换原来那句「登录即代表同意…」 |
+| `openAgreement(type)` | 新增，`router.pushUrl` 到 `pages/Agreement`（复用「关于」里的协议页，`params: { type: 'user' \| 'privacy' }`） |
+| `doLogin()` / `doRegister()` | 第一步校验 `agreed`，未勾选直接 toast 拦下 |
+
+两个实现细节：
+
+1. **用 `Text() { Span(...) }` 而不是 `Row + 多个 Text`**：Span 各自绑定 `onClick` 做跳转，
+   长文案能自动换行，小屏或系统字体放大时不会被截断。
+2. **勾选状态不会被跳转打断**：`pushUrl` 是压栈，Login 页不销毁，从协议页返回后 `agreed` 仍在。
+
+验证：`assembleHap` → **BUILD SUCCESSFUL**，无 lint 报错。
+
+> 顺带发现两处演示残留（本次未动，待你决定）：`AppState.seedStats()` 的演示统计、
+> `Focus.ets` 的「演示：快进到完成」按钮。
+
+### 修复：手机号前缀「+86」折行
+
+现象：登录/注册的手机号输入框里，`+86` 被折成 `+8` / `6` 两行。
+
+原因：`Text('+86')` 被写死 `.width(22)`，13 号字三个字符实际需要约 22-24vp，宽度不够就折行
+（系统字体放大时更明显）。
+
+改法：去掉固定宽度，让 Text 按内容自适应，并加 `.maxLines(1)` 兜底 + `.margin({ right: 6 })` 保持与输入框的间距。
+登录表单与注册表单两处已同步修正。
+
+---
+
+## 2026-10-15 · 移除微信登录（保持手机号登录）
+
+需求变更：微信开放平台账号下**没有「移动应用」**（`wx9c484b1a94cd76ba` 是小程序 AppID），
+鸿蒙端拿不到可用的微信登录凭据，决定暂时移除该功能。
+
+### 为什么小程序 AppID 不行
+
+| 层面 | 原因 |
+|---|---|
+| 客户端 | 微信只允许注册为「移动应用」的 AppID 拉起授权页，小程序 AppID 走 `sendReq` 拉不起来 |
+| 服务端 | `sns/oauth2/access_token` 是移动应用/网站应用接口，小程序走的是 `jscode2session`；用小程序 AppID 调会返回 `40013 invalid appid` |
+| 根因 | 创建移动应用要求开放平台账号完成**开发者资质认证**（企业主体） |
+
+### 移除内容
+
+| 文件 | 处理 |
+|---|---|
+| `service/WeChatAuthService.ets` | 删除文件 |
+| `pages/Login.ets` | 删除 `wechatSection` 按钮、「或」分隔线、`doWechatLogin` / `wechatLoginWithCode` / `consumeWxResult` / `onPageShow` / `ctx`、相关 import 与 `wxUnionId` 赋值 |
+| `entryability/EntryAbility.ets` | 删除 `init` / `handleWant` 两处调用（`onCreate` 与 `onNewWant`）与 import |
+| `module.json5` | 删除 `querySchemes: ["weixin"]` |
+| `entry/oh-package.json5` | 移除 `@tencent/wechat_open_sdk` 依赖（已 `ohpm uninstall`，`oh_modules` 中同步清除） |
+| `service/CloudAuthService.ets` | 删除 `wechatLogin()` 与 `AuthUser.wxUnionId` |
+| `model/Types.ets` | 删除 `UserProfile.wxUnionId` |
+| `model/AppState.ets` | `accountId()` 去掉 `wx_` 分支（**保留这层抽象**，内部只处理手机号） |
+| `pages/Me.ets` | 删除「绑定微信」行与 `wxBound()`，`loginHint()` 不再出现微信字样 |
+| `cloudfunctions/.../wechat.js` | 删除文件 |
+| `cloudfunctions/.../auth.js` | 删除 `wechatLogin()` / `findUserByWx()` / `findUserByKey()` / `require("./wechat")`；`publicUser()` 去掉 `wxUnionId`；`profile()` 回到 `findUser()` |
+| `cloudfunctions/.../index.js` | 删除 `"auth.wechat"` handler |
+| `cloudbaserc.json` | 删除 `WECHAT_APP_ID` / `WECHAT_APP_SECRET` 槽位 |
+
+> 提醒：客户端 `/cloudbaserc.json` 一直是 `dependencies: {}` 的干净状态，`Login.ets` 也回到了
+> 「仅手机号+密码 / 用户名+手机号+密码+确认密码」的原始形态。
+
+### 刻意保留的东西（都不是微信专属逻辑）
+
+- **数据库列**：`wx_openid` / `wx_unionid`，以及 `phone` / `password_hash` / `password_salt` 放开为可空，
+  **全部保留** —— 删列有数据风险，且将来恢复时不必重做迁移。
+  迁移脚本 `cloudbase/migrations/20261015120000_users_wechat_login.sql` 留作变更记录。
+- **`AppState.accountId()` 抽象**：把原先散落的 `phone !== ''` 判断收敛到一处，恢复第三方登录时只改这里。
+- **`publicUser()` 的 `phone: row.phone || ""` 归一化**：避免 NULL 传到客户端破坏 `!== ''` 判断，与微信无关，保留。
+- 云函数里剩下的 `"wechat"` 字样是小程序端的 **platform 标识**（三端体系的一部分），不是微信登录，勿删。
+
+### 验证
+
+`assembleHap` → **BUILD SUCCESSFUL**；`node --check` 云函数全部通过；
+`entry/src` 与 `cloudfunctions` 全文检索 `WeChat|wx_openid|querySchemes|weixin` 已无残留引用（仅剩上表的语义保留项）。
+
+恢复步骤见 `TASKS.md` D10。
+
+---
+
+## 2026-10-15 · 微信一键登录（真实开放平台）
+
+### 接入前的两个硬约束
+
+1. **鸿蒙端拿不到 OPENID**：鸿蒙调云函数走的是**免鉴权 HTTP 访问服务**，事件里没有微信上下文，
+   `cloud.getWXContext()`（小程序端那套）在这里不可用。所以必须走移动应用 OAuth：
+   **客户端 SDK 取 code → 云函数用 code + AppSecret 换 openid/unionid**。
+2. **AppSecret 不能进客户端**：换取动作只能在云函数里做，靠环境变量 `WECHAT_APP_ID` / `WECHAT_APP_SECRET`。
+
+### 客户端（entry）
+
+| 文件 | 改动 |
+|---|---|
+| `entry/oh-package.json5` | 新增依赖 `@tencent/wechat_open_sdk@^1.0.23`（腾讯官方，需 `ohpm install`） |
+| `module.json5` | `"querySchemes": ["weixin"]` —— SDK 用 `bundleManager.canOpenLink('weixin://')` 判断是否装微信，缺了会抛 `17700056` |
+| `service/WeChatAuthService.ets` | 新增。`init` / `isInstalled` / `sendAuth` / `handleWant` / `takeCode` / `takeError`；顶部 `WX_APP_ID` 待填 |
+| `entryability/EntryAbility.ets` | `onCreate` 先 `init` 再 `handleWant`；`onNewWant` 优先让微信 SDK 消费 want（`BaseReq.callbackAbility` 缺省就是 `EntryAbility`），避免被当成卡片跳转 |
+| `pages/Login.ets` | 「微信一键登录」入口（微信绿按钮 + 「或」分隔线）；`onPageShow` 消费授权结果（微信回前台走的是 `onPageShow`） |
+| `service/CloudAuthService.ets` | `wechatLogin(code)` → `auth.wechat`；`AuthUser` 加 `wxUnionId` |
+| `model/Types.ets` | `UserProfile` 加 `wxUnionId?` |
+| `model/AppState.ets` | 新增 `accountId()`：手机号 → 手机号；微信 → `wx_<unionid>`。`owner()` / `userKey()` / `isLoggedIn()` 全部改走它 |
+| `pages/Me.ets` | 「账号与安全」原来硬编码 `手机号 138****6688`，改为 `accountHint()`（脱敏手机号 / 微信登录 / 未登录） |
+
+### 云端（cloudfunctions/studyRoomFunctions）
+
+| 文件 | 改动 |
+|---|---|
+| `wechat.js` | 新增。`exchangeCode()`（`sns/oauth2/access_token`）+ `fetchUserInfo()`（昵称头像，失败不阻断）+ 错误码转中文提示 |
+| `auth.js` | 新增 `wechatLogin()`（首次自动建号）、`findUserByWx()`、`findUserByKey()`；`publicUser()` 补 `wxUnionId`，并把 `phone` 归一成 `''` |
+| `index.js` | handlers 注册 `"auth.wechat": auth.wechatLogin` |
+
+### 账号标识：为什么不加新字段
+
+原本身份链路（`signToken(phone)` → `buildContext` 解析 → `user_data_self.user_id`）**本来就是通用字符串**，
+只有客户端 `owner()/userKey()/isLoggedIn()` 写死了 `phone`。所以只需抽出 `accountId()`：
+- 手机号账号标识不变 → **老用户本地数据键 `qf_tasks_<手机号>` 完全不受影响，无需迁移**；
+- 微信账号标识 = `wx_<unionid>`，与云函数 `accountKey` 严格一致。
+
+### 上线还需三步（代码之外）
+
+1. **建表变更**（CloudBase 控制台 → 数据库 → SQL 执行；迁移脚本 `cloudbase/migrations/20261015120000_users_wechat_login.sql`）：
+   ```sql
+   -- 关键：原表 phone / password_hash / password_salt 都是 NOT NULL，
+   -- 微信账号既无手机号也无密码，不改这三列建号必失败（INSERT 报 NOT NULL 约束）
+   ALTER TABLE users_self
+     MODIFY COLUMN phone         VARCHAR(20)  NULL,
+     MODIFY COLUMN password_hash VARCHAR(255) NULL,
+     MODIFY COLUMN password_salt VARCHAR(64)  NULL,
+     ADD COLUMN    wx_openid     VARCHAR(64)  NULL,
+     ADD COLUMN    wx_unionid    VARCHAR(64)  NULL,
+     ADD UNIQUE KEY uk_users_wx_openid  (wx_openid),
+     ADD UNIQUE KEY uk_users_wx_unionid (wx_unionid);
+   -- uk_users_phone 保留：MySQL 唯一索引允许多个 NULL，两种账号可共存
+   ```
+   `schema.sql` 已同步为权威定义。
+
+   **踩坑记录 1**：最初的实现漏了 `password_hash` / `password_salt` 的 NOT NULL，复查 `schema.sql` 时才发现。
+   **踩坑记录 2**：CloudBase 控制台 SQL 执行**一次只接受一条语句**。写成 7 条分号分隔的 ALTER 会被拼接成
+   `... NULL, ALTER TABLE ...` 去解析，报 `1064 ... near '..., ALTER TAB'`（错误信息里的逗号就是证据）。
+   因此迁移脚本合并为**单条 ALTER**，一次粘贴即可。
+2. **云函数环境变量**（`cloudbaserc.json` → `envVariables`；该文件已在 `.gitignore`，密钥不会入库）：
+   填 `WECHAT_APP_ID` / `WECHAT_APP_SECRET` 后**重新部署**才生效（环境变量在部署时写入）。
+3. **填 AppID**：`service/WeChatAuthService.ets` 顶部 `WX_APP_ID`（纯前端常量，非密钥）。
+   同时核对开放平台登记信息：应用是否包含**鸿蒙平台**、包名是否 `com.example.myapplication`、
+   签名指纹是否与实际打包证书一致。DevEco 自动签名每次会变，正式联调务必用固定证书，
+   否则微信会以签名不匹配拒绝拉起（表现为授权页一闪而过或无反应）。
+
+### 阻塞：手上的 AppID 是小程序的，不是移动应用的
+
+`wx9c484b1a94cd76ba` 经确认是**小程序** AppID（开放平台「移动应用」分组为空），不能用于鸿蒙端，两层都不通：
+
+- **客户端**：微信只允许注册为「移动应用」的 AppID 拉起授权页，小程序 AppID `sendReq` 拉不起来；
+- **服务端**：`sns/oauth2/access_token` 是移动应用/网站应用接口，小程序走 `jscode2session`，
+  用小程序 AppID 调会返回 `40013 invalid appid`。
+
+**结论**：本方案必须拿到「移动应用」AppID，而创建移动应用要求开放平台账号完成**开发者资质认证**（企业主体）。
+在拿到之前，`WX_APP_ID` 与 `WECHAT_APP_ID` 保持空串（曾误填小程序 AppID 做过一次回退），
+此时点「微信一键登录」会提示「未配置微信 AppID」，不影响手机号登录。
+
+替代路线见 `TASKS.md`（华为账号一键登录 / 保持手机号登录）。
+
+### 降级与安全
+
+- 未填 `WX_APP_ID` → 点按钮提示「未配置微信 AppID」，不发请求、不崩；未装微信 → 提示「未检测到微信客户端」。
+- 未配服务端环境变量 → 云函数返回 `WECHAT_NOT_CONFIGURED`，前端 toast 展示。
+- 授权 code 是**一次性**的（`40163` 表示已被使用），客户端 `takeCode()` 读后即清空，避免重复提交。
+
+### 验证
+
+- `hvigor assembleHap` → **BUILD SUCCESSFUL**；`node --check` 三个云函数文件 → 全部通过。
+- 真机联调需要上面三步配置，**当前无 AppID 时走的是提示分支**，不会影响手机号登录。
+
+---
+
+## 2026-10-15 · 暂时移除注册验证码
+
+需求：把注册流程里的「获取验证码」暂时删掉。
+
+原实现是纯前端演示：`startCountdown()` 起 60s 倒计时、`code` 固定校验 `1234`，服务端
+`CloudAuthService.register(name, phone, password)` 本来就不收验证码参数，所以**只动 UI 层**即可。
+
+| 文件 | 改动 |
+|---|---|
+| `pages/Login.ets` | 删除验证码输入行 + 「获取验证码」按钮、底部「演示验证码：1234」提示、`startCountdown()`、`doRegister()` 里的演示码校验；清掉 `code` / `sending` / `countdown` 状态与 `timerId`（`swayTimerId` 保留） |
+
+保留未动：`CloudAuthService.register()` 签名、`aboutToDisappear()` 里的 sway 动画定时器。
+
+恢复入口记在 `TASKS.md` D4（顺带接真实短信 SDK）。
+
+验证：`assembleHap` → **BUILD SUCCESSFUL**（41s）。
+
+---
+
+## 2026-10-14 · 专注中实况窗（灵动岛）+ 通知栏倒计时
+
+需求：专注计时时用户切到别的应用，希望**在其他页面/桌面看到计时小窗口**，且**下拉通知栏也在倒计时**。
+
+### 技术选型：实况窗 = HarmonyOS 的灵动岛
+
+鸿蒙没有「灵动岛」这个 API，等价能力是 **Live View（实况窗）**：
+
+| 能力 | 形态 |
+|---|---|
+| 状态栏胶囊 | `NotificationSystemLiveViewContent.capsule`（就是需求里的「计时小窗口」） |
+| 锁屏 / 通知中心卡片 | `title` / `text` / `progress` |
+| 系统渲染倒计时 | `time.isCountDown` + `time.initialTime`（结束时间戳） |
+
+关键取舍：**倒计时交给系统渲染，而不是 App 每秒 publish**。原因是 App 退到后台后 JS 定时器会被冻结，
+纯靠 `setInterval` + `publish` 的方案在后台会停摆；而 `time.isCountDown` 由系统侧走时，冻结后依然在走。
+App 存活时仍按 `LIVE_MIN_INTERVAL=900ms` 节流刷新文本（tick 是 250ms 一次），双保险。
+
+### 改动
+
+| 文件 | 改动 |
+|---|---|
+| `service/NotifyService.ets` | `updateFocusLiveView(名称, 剩余秒, 总秒, 暂停, 强制)` / `cancelFocusLiveView()`；`liveViewSupported` 降级开关；`mmss()` 格式化 |
+| `pages/Focus.ets` | `startTimer()` 发布、`tick` 节流更新、`pauseTimer()` 置 `isPaused`、`stopTimer()`/`finishFocus()` 取消 |
+| `model/Types.ets` / `AppState.ets` | `NotifySettings.liveView`（默认开），`DEFAULT_NOTIFY` 同步 |
+| `pages/Notify.ets` | 新增「专注中实况窗」开关（关闭时立即取消胶囊） |
+
+### 降级设计
+
+三方应用使用实况窗**需在 AGC 申请权益**。未开通时 `publish` 会失败，
+此时 `liveViewSupported` 置 false，自动降级为 `SOCIAL_COMMUNICATION` 普通通知显示 `mm:ss`
+（带 `isAlertOnce` 防止每秒响铃/弹横幅），保证「通知栏倒计时」这个核心诉求不落空。
+
+### 已知限制
+
+- 应用被完全冻结后，`setInterval` 停摆 → **专注「结束」那一瞬间不会自动记番茄/发完成通知**
+  （倒计时显示仍正常，因为由系统渲染）。要彻底解决需 `reminderAgentManager` 或后台长时任务，已记入 `TASKS.md` D8。
+- `NotificationRequest.isOngoing` 在 SDK 中标注「Not supported currently」，常驻性依赖实况窗自身的生命周期。
+
+### 验证
+
+`assembleHap` → **BUILD SUCCESSFUL**（57s）；新增告警与既有 `getContext/showToast/back/replaceUrl` 弃用告警同类。
+
+---
+
+## 2026-10-14 · 专注完成后发通知栏通知
+
+用户反馈：**完成专注后没有任何通知栏提醒**。核查确认属实——`pages/Notify.ets` 只有三个本地 `@State` 开关，
+从没调用过任何通知 API；全工程除该页文件名含 `Notif` 外无一处系统通知调用，`module.json5` 也未做相关配置。
+
+### 实现
+
+| 文件 | 改动 |
+|---|---|
+| `model/Types.ets` | 新增 `NotifySettings` 与 `DEFAULT_NOTIFY`（`focusDone=true`、`quietStart='22:00'` / `quietEnd='08:00'`）；ArkTS 禁止对象展开，默认值逐字段写明 |
+| `model/AppState.ets` | 新增 `notify` 字段与key `qf_notify`；`loadAll()` 读档、`saveNotify()` 落盘；新增 `hhmmToMin()` / `inQuietHours()`（支持跨零点，起止相同视为不启用） |
+| `service/NotifyService.ets`（新增） | 通知栏唯一出口：`systemEnabled()` / `requestPermission(ctx)` / `publishFocusDone()` / `cancelFocusDone()` |
+| `pages/Focus.ets` | `finishFocus(success=true)` 后调 `publishFocusDone(任务名, 分钟, 今日番茄数)`；`startTimer()` 时 `cancelFocusDone()` 清掉上一条 |
+| `pages/Notify.ets` | 开关改为读写 `AppState.notify` 并持久化；「专注结束提醒」打开时自动申请系统授权；新增「系统通知权限」状态行（`onPageShow` 刷新）；`weekly` 改名 `focusDone` |
+| `EntryAbility.ets` | 未改 —— 通知的 want 复用桌面卡片协议 `qfPage='pages/Home'`，冷热启动两条链路已具备 |
+
+### 关键决策
+
+- **不用 `reminderAgentManager`**：其 `publishReminder` 需 `ohos.permission.PUBLISH_AGENT_REMINDER`，
+  而 `notificationManager.publish` 在 API 声明里无 `@permission`（SDK `@ohos.notificationManager.d.ts` 已核对），故选后者。
+- **三重门禁**，任一不满足静默返回 `false`，绝不影响专注完成后的正常跳转/庆祝流程：
+  `AppState.notify.focusDone` → `AppState.inQuietHours()` → `notificationManager.isNotificationEnabledSync()`。
+- **点通知落地**复用卡片协议（`want.parameters.qfPage`），因此 `EntryAbility` 零改动；
+  通知 id 固定 `1001`，重复发布只更新内容，不会堆叠。
+
+### 已知限制
+
+- 免打扰时间行暂不可选（仍展示默认 22:00 / 08:00），已记入 `TASKS.md` D7 待办。
+- 倒计时依赖页面内的 `setInterval`，App 被完全杀掉后不再触发通知（既有限制，本次未改）。
+
+### 验证
+
+- `assembleHap` → **BUILD SUCCESSFUL**（1m2s），产物 `entry/build/default/outputs/default/entry-default-signed.hap`；
+  定向筛选本次改动的 5 个文件，**零 WARN / 零 ERROR**（其余告警均为既有的 `pushUrl/back/showToast` 弃用提示）。
+
+### 修复：用户实测「下拉通知栏没有通知」（同日）
+
+**根因（自查结论）**：上一版把「系统是否允许通知」当成了**事前拦截**——
+`isNotificationEnabledSync()` 为 false 时直接 `return false` 静默跳过。
+而三方应用默认未必被允许发送通知（SDK 中 `publish` 明确会抛
+`1600004 通知关闭` / `1600020 应用未被允许发送通知`，见 `@ohos.notificationManager.d.ts` 的 `@throws`）。
+结果是：功能写了、代码没报错、**用户什么都看不到**，且无从判断是哪一步被拦下。
+
+**改法（三条）**：
+
+1. **去掉事前拦截**：`publishFocusDone()` 只保留「开关关闭」与「免打扰时段」两个静默门禁；
+   系统权限**不再拦截**，直接尝试 `publish`，失败把错误码写进 `NotifyService.lastErrorCode`。
+2. **提前授权**：`Focus.startTimer()` 里调 `NotifyService.requestPermission()`（已授权则立即返回），
+   未授权弹系统授权框，失败 toast「未开启通知权限，专注结束时不会提醒」。
+3. **可自查**：新增「通知设置 → 发送测试通知」，点一下立即发一条并 toast 结果；
+   失败且错误码为 `1600004 / 1600020` 时自动走 `openNotificationSettings` 直达系统设置页。
+   全流程用 `hilog`（tag `QfNotify`）打印门禁与错误码，便于 HiLog 定位。
+
+**构建**：`clean` + `assembleHap` → **BUILD SUCCESSFUL**（2m11s / 52s）；
+新增告警仅 `NotifyService.ets:113` 一条 `Function may throw exceptions`（`await publish`），
+与工程内既有的 `showToast/replaceUrl/back/getContext` 弃用告警同类，调用处已在 `try/catch` 中。
 
 ---
 
