@@ -131,10 +131,13 @@ struct Home {
     }, 350);
   }
 
-  // 异步检查期间用户可能已经点进别的页面，别把专注页压到它上面
+  // 异步检查期间用户可能已经点进别的页面，别把专注页压到它上面。
+  // 注意：router.getState().path 在不同版本/场景下可能是 'pages/Home' 或 'Home'，
+  // 只比对完整字符串会让自动恢复/点击「回到专注」静默失效。
   private onHomeTop(): boolean {
     try {
-      return router.getState().path === 'pages/Home';
+      const path = router.getState().path;
+      return path === 'pages/Home' || path === 'Home' || path.endsWith('/Home');
     } catch (e) {
       return false;
     }
@@ -169,9 +172,12 @@ struct Home {
   }
 
   openFocus() {
-    if (!this.onHomeTop()) return;
-    this.focusBar = false;
-    router.pushUrl({ url: 'pages/Focus' }).catch((e: Object) => {});
+    // 用户主动点「回到专注」时一定在首页，不再做 path 判断（避免形态差异导致点击无反应）
+    router.pushUrl({ url: 'pages/Focus' }).then(() => {
+      this.focusBar = false;
+    }).catch((e: Object) => {
+      this.toast('暂时无法打开专注页，请重试');
+    });
   }
 
   aboutToDisappear() {

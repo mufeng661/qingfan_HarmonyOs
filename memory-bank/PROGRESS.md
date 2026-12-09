@@ -8,6 +8,12 @@
 
 ## 进度记录
 
+### 2026-12-09
+
+- **主题「深夜墨」改为「薄暮紫」**：`Types.ets` 的 `dark` 主题改为紫色系（与小程序一致）——`name: 薄暮紫`，`bg #F5F2F9 / surface #FFFFFF / surface2 #ECE6F4 / ink #38304A / ink2 #8B7FA0 / ink3 #BEB3CE / leaf #8E7CC3 / leafDeep #6E5CA6 / leafSoft #E6DEF3 / line #E8E1F0` 等；`key` 仍为 `dark`，旧存档主题选择不受影响。文档 `DESIGN.md` / `PRD.md` 同步。
+- **修复首页「回到专注」点击无反应**：`Home.onHomeTop()` 原先只认 `router.getState().path === 'pages/Home'`，path 形态不同/取状态异常时静默返回。改为兼容 `pages/Home`、`Home`、`/Home` 结尾；用户主动点击时不再做 path 判断，直接 `pushUrl`，失败才 Toast。
+- 构建：`assembleHap` → **BUILD SUCCESSFUL**。
+
 ### 2026-12-08
 
 - **D7 免打扰时段可自定义**：`Notify.ets` 的「开始时间 / 结束时间」由空回调改为 `TimePickerDialog`（24 小时制），选择后写回 `quietStart/quietEnd` 并 `commit()` 持久化（`qf_notify`），`AppState.inQuietHours()` 据此抑制通知；选择后弹 Toast 回显。
@@ -20,7 +26,7 @@
   - 鸿蒙端 `Login.ets` 改为仅「邮箱 + 密码」登录；新增 `pages/Register.ets`（邮箱、验证码(60s)、昵称、密码、确认密码、协议），注册成功即登录；登录页「没有账号？立即注册」`pushUrl` 到注册页；`Login.onPageShow` 检测到已登录自动退出，注册后连带回到发起登录的页面。
   - `CloudAuthService` 新增 `loginEmail` / `registerEmail`；`main_pages.json` 注册 `pages/Register`。
   - 构建：`assembleHap` → **BUILD SUCCESSFUL**。
-- 白噪音（雨声）真正接入：小程序 `InnerAudioContext` 播放 `audio/rain.mp3`（循环、音量 0.6、切后台暂停、来电中断、音频异常不影响计时）；鸿蒙 `AVPlayer` 播放 `rawfile/rain.mp3`（单实例锁避免并发叠音、`prepared` 后设置 loop/volume）。其它音效暂无素材。
+- 白噪音（雨声 / 森林）接入：小程序 `InnerAudioContext` 播放 `audio/{rain,forest}.mp3`（同一上下文切源、循环、音量 0.6、切后台暂停、来电中断、音频异常不影响计时）；鸿蒙 `AVPlayer` 播放 `rawfile/{rain,forest}.mp3`（单实例锁、切源释放重建、`prepared` 后设置 loop/volume）。素材用 ffmpeg 压缩：雨声 64kbps 单声道约 78KB；森林裁剪 30 秒（64kbps 单声道）约 240KB；小程序主包约 1.75MB。其它音效（海浪）暂无素材。
 - 小程序端专注「离开检测」：`pages/focus` 增加 `onHide/onShow` 累计离开时长（`awaySec`，以 `startTs` 为准追平计时，后台挂起不影响剩余时间）；离开 ≥60s 回前台弹「这段时间算专注吗」（继续专注 / 记为中断）；到点时若累计离开 ≥60s 不再自动计入番茄，改为「计入番茄 / 记为中断（离开青番）」；专注中 `wx.setKeepScreenOn` 降低锁屏挂起。`FocusRecord` 增加 `awaySec`。平台限制：小程序无法读取其它 App 使用情况，只能基于前后台时长让用户自证。
 
 ### 2026-12-04

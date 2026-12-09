@@ -53,6 +53,8 @@ export interface FocusRecord {
   backgroundKey: string;
   whiteNoise: string;
   roomId: string;
+  // 本次专注中离开青番的秒数（0/缺省 = 全程在前台），用于判断这次专注的可信度
+  awaySec?: number;
 }
 
 export interface BadgeItem {
@@ -156,32 +158,32 @@ export const THEMES: ThemeDef[] = [
   },
   {
     key: 'dark',
-    name: '深夜墨',
-    desc: '沉浸专注',
-    primary: '#8CB56F',
-    primaryLight: '#33412F',
-    primaryDark: '#A9CC8F',
-    bg: '#171C17',
-    surface: '#212822',
-    surface2: '#2B342B',
-    ink: '#E6EDE3',
-    ink2: '#97A392',
-    ink3: '#677262',
-    leaf: '#8CB56F',
-    leafDeep: '#A9CC8F',
-    leafSoft: '#33412F',
-    tomato: '#ED8E72',
-    tomatoSoft: '#4A332B',
-    line: '#333D32',
-    gold: '#E2B65F',
-    goldSoft: '#463A24',
-    stageBg: '#0F130E',
-    brandGrad1: '#1A211A',
-    brandGrad2: '#121712',
-    bar: 'rgba(33,40,34,0.96)',
-    text: '#E6EDE3',
-    cardBg: '#212822',
-    cardText: '#E6EDE3'
+    name: '薄暮紫',
+    desc: '温柔暮色',
+    primary: '#8E7CC3',
+    primaryLight: '#E6DEF3',
+    primaryDark: '#6E5CA6',
+    bg: '#F5F2F9',
+    surface: '#FFFFFF',
+    surface2: '#ECE6F4',
+    ink: '#38304A',
+    ink2: '#8B7FA0',
+    ink3: '#BEB3CE',
+    leaf: '#8E7CC3',
+    leafDeep: '#6E5CA6',
+    leafSoft: '#E6DEF3',
+    tomato: '#E07A5F',
+    tomatoSoft: '#F6E1D6',
+    line: '#E8E1F0',
+    gold: '#D9A441',
+    goldSoft: '#F4E8CE',
+    stageBg: '#EDE7F5',
+    brandGrad1: '#F8F5FC',
+    brandGrad2: '#ECE6F4',
+    bar: 'rgba(255,255,255,0.96)',
+    text: '#38304A',
+    cardBg: '#FFFFFF',
+    cardText: '#38304A'
   },
   {
     key: 'dawn',
@@ -377,6 +379,29 @@ export function badgeIconKey(id: string): string {
   if (id === 'b4') return 'trophy';
   return 'star';
 }
+
+// ====== 通知设置（通知栏）======
+// 持久化一份设备级偏好（不随账号切换），鸿蒙端由 NotifyService 消费。
+export interface NotifySettings {
+  focusDone: boolean;       // 专注结束提醒（完成番茄后推送到通知栏）
+  liveView: boolean;        // 专注中实况窗（状态栏胶囊 + 通知中心倒计时，灵动岛同款）
+  dailyCheckIn: boolean;    // 每日打卡提醒
+  breakReminder: boolean;   // 久坐 / 打断提醒
+  sound: boolean;           // 通知声音
+  quietStart: string;       // 免打扰开始 HH:mm
+  quietEnd: string;         // 免打扰结束 HH:mm
+}
+
+// 注意：ArkTS 严格模式禁止对象展开，默认值请写明每个字段
+export const DEFAULT_NOTIFY: NotifySettings = {
+  focusDone: true,
+  liveView: true,
+  dailyCheckIn: true,
+  breakReminder: true,
+  sound: true,
+  quietStart: '22:00',
+  quietEnd: '08:00'
+};
 
 // 番茄园：每 10 个番茄种植 1 棵；等级按累计收获
 export const POMODOROS_PER_TOMATO = 10;
