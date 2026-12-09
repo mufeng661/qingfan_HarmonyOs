@@ -11,6 +11,7 @@
 ### 2026-12-09
 
 - **主题「深夜墨」改为「薄暮紫」**：`Types.ets` 的 `dark` 主题改为紫色系（与小程序一致）——`name: 薄暮紫`，`bg #F5F2F9 / surface #FFFFFF / surface2 #ECE6F4 / ink #38304A / ink2 #8B7FA0 / ink3 #BEB3CE / leaf #8E7CC3 / leafDeep #6E5CA6 / leafSoft #E6DEF3 / line #E8E1F0` 等；`key` 仍为 `dark`，旧存档主题选择不受影响。文档 `DESIGN.md` / `PRD.md` 同步。
+- **Web 端与三端原型同步「薄暮紫」**：`qingfan(web)` 的 `store.js` / `app.css` / `app.html` / `README.md`，以及 `design/{index,web,miniprogram}.html` + `design/README.md` 的 dark 主题名称与配色全部改为紫色系，与鸿蒙 / 小程序一致。
 - **修复首页「回到专注」点击无反应**：`Home.onHomeTop()` 原先只认 `router.getState().path === 'pages/Home'`，path 形态不同/取状态异常时静默返回。改为兼容 `pages/Home`、`Home`、`/Home` 结尾；用户主动点击时不再做 path 判断，直接 `pushUrl`，失败才 Toast。
 - 构建：`assembleHap` → **BUILD SUCCESSFUL**。
 

@@ -33,26 +33,26 @@
       --font-body: 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', -apple-system, sans-serif;
     }
 
-    /* ---- 背景主题：深夜墨 ---- */
+    /* ---- 背景主题：薄暮紫 ---- */
     :root[data-theme="dark"] {
-      --bg: #171C17;
-      --surface: #212822;
-      --surface-2: #2B342B;
-      --ink: #E6EDE3;
-      --ink-2: #97A392;
-      --ink-3: #677262;
-      --leaf: #8CB56F;
-      --leaf-deep: #A9CC8F;
-      --leaf-soft: #33412F;
-      --tomato: #ED8E72;
-      --tomato-soft: #4A332B;
-      --line: #333D32;
-      --gold: #E2B65F;
-      --gold-soft: #463A24;
-      --bar: rgba(33,40,34,0.96);
-      --stage-bg: #0F130E;
-      --brand-grad-1: #1A211A;
-      --brand-grad-2: #121712;
+      --bg: #F5F2F9;
+      --surface: #FFFFFF;
+      --surface-2: #ECE6F4;
+      --ink: #38304A;
+      --ink-2: #8B7FA0;
+      --ink-3: #BEB3CE;
+      --leaf: #8E7CC3;
+      --leaf-deep: #6E5CA6;
+      --leaf-soft: #E6DEF3;
+      --tomato: #E07A5F;
+      --tomato-soft: #F6E1D6;
+      --line: #E8E1F0;
+      --gold: #D9A441;
+      --gold-soft: #F4E8CE;
+      --bar: rgba(255,255,255,0.96);
+      --stage-bg: #EDE7F5;
+      --brand-grad-1: #F8F5FC;
+      --brand-grad-2: #ECE6F4;
     }
 
     /* ---- 背景主题：晨光暖 ---- */
@@ -1246,7 +1246,7 @@
       };
       const themeOptions = [
         { key: 'green', label: '青番绿', icon: I.leaf, c1: '#6E9B57', c2: '#F3F6EE' },
-        { key: 'dark', label: '深夜墨', icon: I.moon, c1: '#2B342B', c2: '#171C17' },
+        { key: 'dark', label: '薄暮紫', icon: I.moon, c1: '#8E7CC3', c2: '#F5F2F9' },
         { key: 'dawn', label: '晨光暖', icon: I.sun, c1: '#C08A4E', c2: '#FBF3E9' },
         { key: 'ocean', label: '静谧蓝', icon: I.palette, c1: '#5C8BA6', c2: '#EEF3F6' },
       ];
@@ -2307,7 +2307,7 @@
 
       // 背景主题切换
       useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
-      const themeLabels = { green: '青番绿', dark: '深夜墨', dawn: '晨光暖', ocean: '静谧蓝' };
+      const themeLabels = { green: '青番绿', dark: '薄暮紫', dawn: '晨光暖', ocean: '静谧蓝' };
       const handleSetTheme = (key) => { setTheme(key); showToast(`已切换到「${themeLabels[key]}」主题`, I.palette(15)); };
 
       // 设备自适应缩放
