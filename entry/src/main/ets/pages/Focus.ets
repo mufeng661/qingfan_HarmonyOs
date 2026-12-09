@@ -73,6 +73,7 @@ struct Focus {
   // 白噪音播放器（目前仅雨声有素材；前台播放，切后台暂停）
   private noisePlayer: media.AVPlayer | null = null;
   private noiseCreating: Promise<media.AVPlayer | null> | null = null;
+  private noiseSource: string = '';
   private noisePlaying: boolean = false;
   private noiseWantPlay: boolean = false;
 
@@ -129,7 +130,7 @@ struct Focus {
   }
 
   onPageShow() {
-    if (this.running && this.noiseKey === 'rain') {
+    if (this.running && this.hasNoiseSound()) {
       this.playNoise().catch((e: Object) => {});
     }
     if (this.hiddenAt <= 0) return;
@@ -580,7 +581,7 @@ struct Focus {
     this.startTs = Date.now() - this.elapsedSec * 1000;
     // 状态栏胶囊 + 通知中心倒计时（灵动岛同款），退到后台也能看见剩余时间
     NotifyService.updateFocusLiveView(this.title(), this.remainingSec, this.durationSec, false, true);
-    if (this.noiseKey === 'rain') {
+    if (this.hasNoiseSound()) {
       this.playNoise().catch((e: Object) => {});
     }
     this.attachTimer();
@@ -635,27 +636,42 @@ struct Focus {
     }
   }
 
-  // ===== 白噪音（目前仅雨声有素材）=====
+  // ===== 白噪音（雨声 / 森林）=====
+  private hasNoiseSound(): boolean {
+    return this.noiseKey === 'rain' || this.noiseKey === 'forest';
+  }
+
   private async ensureNoisePlayer(): Promise<media.AVPlayer | null> {
-    if (this.noisePlayer !== null) {
+    const key = this.noiseKey;
+    if (this.noisePlayer !== null && this.noiseSource === key) {
       return this.noisePlayer;
     }
     // 并发调用（startTimer / onPageShow / applySession）会同时创建多个播放器；
     // 同一段音频叠在一起会互相干涉，听起来像「电音」。
     if (this.noiseCreating !== null) {
-      return this.noiseCreating;
+      await this.noiseCreating;
+      if (this.noisePlayer !== null && this.noiseSource === key) {
+        return this.noisePlayer;
+      }
     }
-    this.noiseCreating = this.createNoisePlayer();
+    // 切换音源：释放旧播放器，再按新 rawfile 创建
+    if (this.noisePlayer !== null) {
+      const old = this.noisePlayer;
+      this.noisePlayer = null;
+      this.noiseSource = '';
+      old.release().catch((e: Object) => {});
+    }
+    this.noiseCreating = this.createNoisePlayer(key);
     const p = await this.noiseCreating;
     this.noiseCreating = null;
     return p;
   }
 
-  private async createNoisePlayer(): Promise<media.AVPlayer | null> {
+  private async createNoisePlayer(key: string): Promise<media.AVPlayer | null> {
     try {
       const p = await media.createAVPlayer();
       const ctx = getContext(this) as common.UIAbilityContext;
-      const fd = await ctx.resourceManager.getRawFd('rain.mp3');
+      const fd = await ctx.resourceManager.getRawFd(key + '.mp3');
       p.fdSrc = { fd: fd.fd, offset: fd.offset, length: fd.length };
       p.on('stateChange', (state: media.AVPlayerState) => {
         if (state === 'initialized') {
@@ -677,6 +693,7 @@ struct Focus {
         this.noisePlaying = false;
       });
       this.noisePlayer = p;
+      this.noiseSource = key;
       return p;
     } catch (e) {
       return null;
@@ -684,7 +701,7 @@ struct Focus {
   }
 
   private async playNoise(): Promise<void> {
-    if (this.noiseKey !== 'rain') return;
+    if (!this.hasNoiseSound()) return;
     this.noiseWantPlay = true;
     const p = await this.ensureNoisePlayer();
     if (p === null) return;
@@ -728,6 +745,7 @@ struct Focus {
     const p = this.noisePlayer;
     this.noisePlayer = null;
     this.noiseCreating = null;
+    this.noiseSource = '';
     this.noisePlaying = false;
     this.noiseWantPlay = false;
     if (p !== null) {
@@ -820,7 +838,7 @@ struct Focus {
       this.showAway = true;
     }
     NotifyService.updateFocusLiveView(this.title(), this.remainingSec, this.durationSec, false, true);
-    if (this.noiseKey === 'rain') {
+    if (this.hasNoiseSound()) {
       this.playNoise().catch((e: Object) => {});
     }
     this.attachTimer();
@@ -1169,14 +1187,14 @@ struct Focus {
                 : { width: 1, color: 'transparent' })
               .onClick(() => {
                 this.noiseKey = n.key;
-                if (n.key === 'rain') {
+                if (n.key === 'rain' || n.key === 'forest') {
                   if (this.running) {
                     this.playNoise().catch((e: Object) => {});
                   }
                 } else {
                   this.stopNoise();
                   if (n.key !== 'mute') {
-                    promptAction.showToast({ message: '该音效暂未添加，先试试雨声', duration: 1500 });
+                    promptAction.showToast({ message: '该音效暂未添加，先试试雨声/森林', duration: 1500 });
                   }
                 }
               })
